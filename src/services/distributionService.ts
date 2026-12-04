@@ -33,7 +33,10 @@ export async function getCohortDistribution(cohortId: string) {
   const [cohort, payments, registrations] = await Promise.all([
     prisma.cohort.findUnique({ where: { id: cohortId }, include: { presenter: true, distribution: true } }),
     prisma.paymentRecord.findMany({ where: { cohortId, registration: { archivedAt: null } } }),
-    prisma.registration.findMany({ where: { cohortId, archivedAt: null } })
+    prisma.registration.findMany({
+      where: { cohortId, archivedAt: null },
+      include: { invoiceDrafts: { select: { registrationId: true, status: true, paidAmount: true } } }
+    })
   ]);
 
   if (!cohort) {

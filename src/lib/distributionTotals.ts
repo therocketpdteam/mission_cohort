@@ -1,13 +1,4 @@
-type RegistrationRevenue = {
-  status?: string | null;
-  paymentStatus?: string | null;
-  totalAmount?: unknown;
-};
-
-type PaymentRevenue = {
-  status?: string | null;
-  amount?: unknown;
-};
+import { calculateCohortFinance } from "./cohortFinance";
 
 type DistributionPayout = {
   status?: string | null;
@@ -19,27 +10,22 @@ function roundMoney(value: number) {
 }
 
 export function calculateDistributionTotals(input: {
-  registrations: RegistrationRevenue[];
-  payments: PaymentRevenue[];
+  registrations: Parameters<typeof calculateCohortFinance>[0]["registrations"];
+  payments: NonNullable<Parameters<typeof calculateCohortFinance>[0]["payments"]>;
+  invoices?: Parameters<typeof calculateCohortFinance>[0]["invoices"];
   payouts: DistributionPayout[];
   commissionPercent: unknown;
   tlSharePercent: unknown;
 }) {
-  const billableRegistrations = input.registrations.filter((registration) => (
-    registration.status !== "CANCELLED" &&
-    registration.paymentStatus !== "CANCELLED" &&
-    registration.paymentStatus !== "REFUNDED"
-  ));
-  const soldAmount = billableRegistrations.reduce((sum, registration) => sum + Number(registration.totalAmount ?? 0), 0);
-  const paidAmount = input.payments
-    .filter((payment) => payment.status === "PAID" || payment.status === "PARTIALLY_PAID")
-    .reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0);
+  // Use the same registration, invoice and payment evidence as the cohort list
+  // and overview. Ledger-only totals miss registrations already marked paid.
+  const finance = calculateCohortFinance(input);
+  const soldAmount = finance.totalSales;
+  const paidAmount = finance.paidAmount;
   const payoutMade = input.payouts
     .filter((payout) => payout.status === "PAID" || payout.status === "PARTIAL")
     .reduce((sum, payout) => sum + Number(payout.amount ?? 0), 0);
-  const collectibleAmount = billableRegistrations
-    .filter((registration) => registration.paymentStatus !== "UNCOLLECTIBLE")
-    .reduce((sum, registration) => sum + Number(registration.totalAmount ?? 0), 0);
+  const collectibleAmount = finance.collectibleSales;
   const commissionableAmount = Math.max(paidAmount, collectibleAmount);
   const commissionAmount = roundMoney(commissionableAmount * (Number(input.commissionPercent ?? 0) / 100));
   const tlShareAmount = roundMoney(commissionableAmount * (Number(input.tlSharePercent ?? 0) / 100));
@@ -52,10 +38,13 @@ export function calculateDistributionTotals(input: {
     soldAmount,
     commissionableAmount,
     paidAmount,
-    outstandingAmount: roundMoney(Math.max(commissionableAmount - paidAmount, 0)),
+    outstandingAmount: finance.outstandingAmount,
     commissionAmount,
     tlShareAmount,
     paymentRatio,
+    paidPercent: finance.paidPercent,
+    collectibleSales: finance.collectibleSales,
+    uncollectibleAmount: finance.uncollectibleAmount,
     tlPayoutDue,
     payoutMade,
     pendingPayout,
