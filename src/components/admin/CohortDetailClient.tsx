@@ -755,7 +755,7 @@ function FinanceSnapshotCard({
 }
 
 function ProjectReturnCard({ distribution }: { distribution: AdminRow }) {
-  const paidRatio = Math.round(Number(distribution.totals?.paymentRatio ?? 0) * 100);
+  const paidRatio = Number(distribution.totals?.paidPercent ?? 0);
 
   return (
     <article
@@ -769,6 +769,9 @@ function ProjectReturnCard({ distribution }: { distribution: AdminRow }) {
         <span className="cohort-metric-label">Project Return</span>
         <strong>{money(distribution.totals?.projectReturn)}</strong>
         <p>{paidRatio}% paid in · {money(distribution.totals?.pendingPayout)} pending TL payout</p>
+        {Number(distribution.totals?.uncollectibleAmount ?? 0) > 0 && (
+          <p>{money(distribution.totals?.uncollectibleAmount)} uncollectible · paid percentage uses {money(distribution.totals?.collectibleSales)} collectible sales</p>
+        )}
       </div>
       <div className="finance-wow-visual">
         <div className="finance-wow-ring">
@@ -3853,7 +3856,7 @@ export function CohortDetailClient({ id }: { id: string }) {
                       ["TL Payout Due", money(distribution.totals?.tlPayoutDue)],
                       ["Paid Out", money(distribution.totals?.payoutMade)],
                       ["Pending Payout", money(distribution.totals?.pendingPayout)],
-                      ["Payment Ratio", `${Math.round(Number(distribution.totals?.paymentRatio ?? 0) * 100)}%`]
+                      ["Payment Ratio", `${Number(distribution.totals?.paidPercent ?? 0)}%`]
                     ].map(([label, value]) => (
                       <article className="cohort-metric-card" key={label}>
                         <span className="cohort-metric-label">{label}</span>

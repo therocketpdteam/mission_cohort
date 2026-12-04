@@ -361,6 +361,7 @@ export async function listCohorts() {
     const distributionTotals = calculateDistributionTotals({
       registrations: cohort.registrations,
       payments: cohort.paymentRecords,
+      invoices: cohort.invoiceDrafts,
       payouts: cohort.distribution?.payouts ?? [],
       commissionPercent,
       tlSharePercent
