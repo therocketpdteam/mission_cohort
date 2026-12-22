@@ -56,6 +56,7 @@ function groupByRegistration<T extends { registrationId?: string | null }>(rows:
 export function calculateCohortFinance(input: { registrations: RegistrationInput[]; payments?: PaymentInput[]; invoices?: InvoiceInput[] }) {
   const payments = groupByRegistration(input.payments), invoices = groupByRegistration(input.invoices);
   let totalSales = 0, paidAmount = 0, uncollectibleAmount = 0;
+  let appliedCents = 0, pendingCents = 0, invoicedCents = 0, otherOpenCents = 0;
 
   for (const registration of input.registrations) {
     if (registration.archivedAt || status(registration.status) === "CANCELLED" || ["CANCELLED", "REFUNDED"].includes(status(registration.paymentStatus))) continue;
@@ -63,18 +64,29 @@ export function calculateCohortFinance(input: { registrations: RegistrationInput
     const collected = registrationCollectedAmount(registration, payments.get(registration.id ?? ""), invoices.get(registration.id ?? ""));
     totalSales += total;
     paidAmount += collected;
-    if (status(registration.paymentStatus) === "UNCOLLECTIBLE") uncollectibleAmount += Math.max(total - collected, 0);
+    const totalCents = Math.max(0, Math.round(total * 100));
+    const applied = Math.min(totalCents, Math.max(0, Math.round(collected * 100)));
+    const balance = totalCents - applied;
+    appliedCents += applied;
+    switch (status(registration.paymentStatus)) {
+      case "UNCOLLECTIBLE": uncollectibleAmount += balance / 100; break;
+      case "PENDING": pendingCents += balance; break;
+      case "INVOICED": invoicedCents += balance; break;
+      default: otherOpenCents += balance;
+    }
   }
 
   totalSales = roundMoney(totalSales);
   paidAmount = roundMoney(paidAmount);
   uncollectibleAmount = roundMoney(uncollectibleAmount);
   const collectibleSales = roundMoney(Math.max(totalSales - uncollectibleAmount, 0));
-  const outstandingAmount = roundMoney(Math.max(collectibleSales - paidAmount, 0));
+  const outstandingAmount = (pendingCents + invoicedCents + otherOpenCents) / 100;
+  const appliedAmount = appliedCents / 100;
   const paidPercent = collectibleSales <= 0 ? 0 : outstandingAmount <= 0 ? 100
-    : Math.max(0, Math.min(99.9, Math.round(paidAmount / collectibleSales * 1000) / 10));
+    : Math.max(0, Math.min(99.9, Math.round(appliedAmount / collectibleSales * 1000) / 10));
 
-  return { totalSales, collectibleSales, paidAmount, uncollectibleAmount, outstandingAmount, paidPercent };
+  return { totalSales, collectibleSales, paidAmount, appliedAmount, uncollectibleAmount, outstandingAmount, paidPercent,
+    pendingAmount: pendingCents / 100, invoicedAmount: invoicedCents / 100, otherOpenAmount: otherOpenCents / 100 };
 }
 
 export type CohortFinanceSummary = ReturnType<typeof calculateCohortFinance>;
