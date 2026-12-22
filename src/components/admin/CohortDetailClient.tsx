@@ -715,7 +715,7 @@ function FinanceSnapshotCard({
   finance: CohortFinanceSummary;
   projectReturn?: number;
 }) {
-  const { totalSales: totalAmount, paidAmount, outstandingAmount: invoicedAmount, paidPercent: collectedPercent, uncollectibleAmount } = finance;
+  const { totalSales: totalAmount, appliedAmount: paidAmount, outstandingAmount, paidPercent: collectedPercent, uncollectibleAmount } = finance;
 
   return (
     <article
@@ -729,7 +729,7 @@ function FinanceSnapshotCard({
         <span className="cohort-metric-label">Revenue Snapshot</span>
         <strong>{money(totalAmount)}</strong>
         <p>
-          {collectedPercent}% paid · {money(invoicedAmount)} invoiced
+          {collectedPercent}% paid · {money(outstandingAmount)} outstanding
           {uncollectibleAmount > 0 ? ` · ${money(uncollectibleAmount)} uncollectible` : ""}
           {typeof projectReturn === "number" ? ` · ${money(projectReturn)} project return` : ""}
         </p>
@@ -746,7 +746,9 @@ function FinanceSnapshotCard({
       </div>
       <div className="finance-wow-values">
         <DetailField label="Paid" value={money(paidAmount)} />
-        <DetailField label="Invoiced" value={money(invoicedAmount)} />
+        <DetailField label="Pending" value={money(finance.pendingAmount)} />
+        <DetailField label="Invoiced" value={money(finance.invoicedAmount)} />
+        <DetailField label="Other open" value={money(finance.otherOpenAmount)} />
       </div>
     </article>
   );
