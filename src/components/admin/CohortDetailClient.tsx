@@ -41,7 +41,7 @@ import { Fragment } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { adminApi, uploadAdminFile } from "@/lib/adminApi";
 import { activeEmailIssues } from "@/lib/emailIssueState";
-import { calculateCohortFinance, registrationCollectedAmount, type CohortFinanceSummary } from "@/lib/cohortFinance";
+import { calculateCohortFinance, registrationCollectedAmount, registrationExcessPayment, type CohortFinanceSummary } from "@/lib/cohortFinance";
 import { formatProperDisplay, formatRegistrationPaymentStatus, formatRegistrationSource, formatStatusLabel, isCompedRegistration, matchesRegistrationPaymentFilter } from "@/lib/formatting";
 import { formatDateInZone, formatDateTimeInZone, formatTimeInZone } from "@/lib/timezones";
 import { buildSessionCalendarDescription } from "@/modules/calendar/description";
@@ -726,13 +726,15 @@ function FinanceSnapshotCard({
       } as CSSProperties}
     >
       <div className="finance-wow-copy">
-        <span className="cohort-metric-label">Revenue Snapshot</span>
+        <span className="cohort-metric-label">Booked Registration Revenue</span>
         <strong>{money(totalAmount)}</strong>
         <p>
           {collectedPercent}% paid · {money(outstandingAmount)} outstanding
           {uncollectibleAmount > 0 ? ` · ${money(uncollectibleAmount)} uncollectible` : ""}
           {typeof projectReturn === "number" ? ` · ${money(projectReturn)} project return` : ""}
         </p>
+        {finance.excessPaymentAmount > 0 && <p>{money(finance.excessPaymentAmount)} recorded above registration totals · review payments</p>}
+        {finance.statusOnlyPaidAmount > 0 && <p>{money(finance.statusOnlyPaidAmount)} counted as paid by status only</p>}
       </div>
       <div className="finance-wow-visual" aria-label={`${collectedPercent}% collected`}>
         <div className="finance-wow-ring">
@@ -745,7 +747,7 @@ function FinanceSnapshotCard({
         <span className="is-pending" />
       </div>
       <div className="finance-wow-values">
-        <DetailField label="Paid" value={money(paidAmount)} />
+        <DetailField label="Applied to registrations" value={money(paidAmount)} />
         <DetailField label="Pending" value={money(finance.pendingAmount)} />
         <DetailField label="Invoiced" value={money(finance.invoicedAmount)} />
         <DetailField label="Other open" value={money(finance.otherOpenAmount)} />
@@ -2007,7 +2009,9 @@ export function CohortDetailClient({ id }: { id: string }) {
   const pendingSessionChanges = (cohort?.readiness?.sessionDetails ?? []).filter((session: AdminRow) => session.calendar?.stale);
 
   const filteredRegistrations = useMemo(() => registrations.filter((registration) => {
-    const paymentMatch = matchesRegistrationPaymentFilter(registration, registrationPaymentFilter);
+    const paymentMatch = registrationPaymentFilter === "OVERPAID"
+      ? registrationExcessPayment(registration, payments, invoiceDrafts) > 0
+      : matchesRegistrationPaymentFilter(registration, registrationPaymentFilter);
     const rosterMatch = !registrationRosterFilter || registrationRosterStatus(registration) === registrationRosterFilter;
     return paymentMatch && rosterMatch;
   }).sort((a, b) => {
@@ -2019,7 +2023,7 @@ export function CohortDetailClient({ id }: { id: string }) {
     }
 
     return String(a.primaryContactName ?? a.organization?.name ?? "").localeCompare(String(b.primaryContactName ?? b.organization?.name ?? ""));
-  }), [registrationPaymentFilter, registrationRosterFilter, registrations]);
+  }), [registrationPaymentFilter, registrationRosterFilter, registrations, payments, invoiceDrafts]);
   const registrationEditorCohorts = useMemo(
     () => cohort ? [cohort, ...allCohorts.filter((row) => row.id !== cohort.id)] : allCohorts,
     [allCohorts, cohort]
@@ -2949,12 +2953,15 @@ export function CohortDetailClient({ id }: { id: string }) {
       headerName: "Collected / Value",
       width: 148,
       sortable: false,
-      renderCell: (params) => (
+      renderCell: (params) => {
+        const excess = registrationExcessPayment(params.row, payments, invoiceDrafts);
+        return (
         <div>
           <span className="app-table-main">{money(registrationCollectedAmount(params.row, payments, invoiceDrafts))}</span>
-          <span className="app-table-sub">of {money(registrationRevenueAmount(params.row))}</span>
+          <span className="app-table-sub">{excess > 0 ? <strong>{money(excess)} overpaid</strong> : `of ${money(registrationRevenueAmount(params.row))}`}</span>
         </div>
-      )
+        );
+      }
     },
     {
       field: "paymentReminder",
@@ -3624,6 +3631,7 @@ export function CohortDetailClient({ id }: { id: string }) {
           <CompactFilterBar resultCount={filteredRegistrations.length}>
             <TextField select label="Payment" value={registrationPaymentFilter} onChange={(event) => setRegistrationPaymentFilter(event.target.value)}>
               <MenuItem value="">All payments</MenuItem>
+              <MenuItem value="OVERPAID">Overpaid</MenuItem>
               {paymentStatuses.map((value) => <MenuItem value={value} key={value}>{formatStatusLabel(value)}</MenuItem>)}
               <MenuItem value="WITHDRAWN">Withdrawn</MenuItem>
               <MenuItem value="FREE">Free</MenuItem>

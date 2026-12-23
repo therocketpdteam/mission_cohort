@@ -284,23 +284,26 @@ function FutureAgendaPanel({ loading, sessions }: { loading: boolean; sessions: 
 }
 
 function PaymentSnapshot({ finance }: { finance: AdminRow }) {
-  const collectedPercent = finance.total ? Math.round((finance.collected / finance.total) * 100) : 0;
-  const openInvoices = finance.openInvoices ?? 0;
+  if (finance.paidPercent == null) return <DashboardPanel title="Revenue at a glance"><p>Revenue totals unavailable.</p></DashboardPanel>;
+  const collectedPercent = finance.paidPercent;
 
   return (
     <DashboardPanel title="Revenue at a glance" className="dashboard-panel-payment">
       <div className="dashboard-revenue-summary">
-        <p className="dashboard-eyebrow">Collected across active cohorts</p>
+        <p className="dashboard-eyebrow">Applied to registrations</p>
         <strong>{formatMoney(finance.collected)}</strong>
-        <span>of {formatMoney(finance.total)} committed</span>
+        <span>of {formatMoney(finance.total)} collectible · all payment dates</span>
         <i aria-hidden="true"><b style={{ width: `${Math.min(100, collectedPercent)}%` }} /></i>
       </div>
       <div className="dashboard-revenue-list">
-        <span>Paid <strong>{formatMoney(finance.collected)}</strong></span>
-        <span>Invoiced / pending <strong>{formatMoney(finance.outstanding)}</strong></span>
-        <span>Open invoices <strong>{openInvoices}</strong></span>
+        <span>Outstanding <strong>{formatMoney(finance.outstanding)}</strong></span>
+        <span>Pending <strong>{formatMoney(finance.pendingAmount)}</strong></span>
+        <span>Invoiced <strong>{formatMoney(finance.invoicedAmount)}</strong></span>
+        <span>Partially paid balance <strong>{formatMoney(finance.partiallyPaidBalance)}</strong></span>
+        {finance.otherOpenAmount > finance.partiallyPaidBalance && <span>Other open <strong>{formatMoney(finance.otherOpenAmount - finance.partiallyPaidBalance)}</strong></span>}
+        <span>Registrations with a balance <strong>{finance.openRegistrationCount}</strong></span>
+        {finance.statusOnlyPaidAmount > 0 && <span>Marked paid without receipt evidence <strong>{formatMoney(finance.statusOnlyPaidAmount)}</strong></span>}
       </div>
-      <div className="dashboard-revenue-note"><CheckCircleOutline /> Collections are ready for follow-up.</div>
     </DashboardPanel>
   );
 }
@@ -469,30 +472,12 @@ export function DashboardClient() {
 
   const readinessRows = useMemo(() => dashboardOperationalRows(data?.openOperationsTasks ?? [], data?.upcomingSessions ?? []), [data]);
 
-  const financeSummary = useMemo(() => {
-    return (data?.paymentRecordsSnapshot ?? []).reduce(
-      (summary: AdminRow, payment: AdminRow) => {
-        const amount = Number(payment.amount ?? 0);
-        const status = String(payment.status ?? "").toUpperCase();
-        summary.total += amount;
-
-        if (status === "PAID") {
-          summary.collected += amount;
-        } else if (status === "OVERDUE" || status === "FAILED") {
-          summary.pastDue += amount;
-          summary.outstanding += amount;
-          summary.openInvoices += 1;
-        } else {
-          summary.pending += amount;
-          summary.outstanding += amount;
-          summary.openInvoices += 1;
-        }
-
-        return summary;
-      },
-      { total: 0, collected: 0, pending: 0, pastDue: 0, outstanding: 0, openInvoices: 0 }
-    );
-  }, [data]);
+  const financeSummary: AdminRow = data?.financeSummary ? {
+    ...data.financeSummary,
+    total: data.financeSummary.collectibleSales,
+    collected: data.financeSummary.appliedAmount,
+    outstanding: data.financeSummary.outstandingAmount
+  } : {};
 
   async function openRecentRegistration(id: string) {
     try {
