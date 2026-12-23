@@ -23,7 +23,7 @@ function relatedRows<T extends { registrationId?: string | null }>(registration:
   return related?.length ? related : fallback ?? [];
 }
 
-export function registrationCollectedAmount(registration: RegistrationInput, paymentRows?: PaymentInput[], invoiceRows?: InvoiceInput[]) {
+export function registrationCollectedAmount(registration: RegistrationInput, paymentRows?: PaymentInput[], invoiceRows?: InvoiceInput[], allowStatusFallback = true) {
   if (isCompedRegistration({
     paymentMethod: registration.paymentMethod,
     paymentStatus: registration.paymentStatus,
@@ -39,7 +39,7 @@ export function registrationCollectedAmount(registration: RegistrationInput, pay
     .reduce((sum, invoice) => sum + amount(invoice.paidAmount), 0);
   const recorded = Math.max(fromPayments, fromInvoices);
 
-  return recorded > 0 ? recorded : status(registration.paymentStatus) === "PAID" ? amount(registration.totalAmount) : 0;
+  return recorded > 0 ? recorded : allowStatusFallback && status(registration.paymentStatus) === "PAID" ? amount(registration.totalAmount) : 0;
 }
 
 function groupByRegistration<T extends { registrationId?: string | null }>(rows: T[] = []) {
@@ -53,10 +53,17 @@ function groupByRegistration<T extends { registrationId?: string | null }>(rows:
   return grouped;
 }
 
+export function registrationExcessPayment(row: RegistrationInput, payments?: PaymentInput[], invoices?: InvoiceInput[]) {
+  if (row.archivedAt || status(row.status) === "CANCELLED" || ["CANCELLED", "REFUNDED"].includes(status(row.paymentStatus))) return 0;
+  return Math.max(0, roundMoney(registrationCollectedAmount(row, payments, invoices, false) - amount(row.totalAmount)));
+}
+
 export function calculateCohortFinance(input: { registrations: RegistrationInput[]; payments?: PaymentInput[]; invoices?: InvoiceInput[] }) {
   const payments = groupByRegistration(input.payments), invoices = groupByRegistration(input.invoices);
   let totalSales = 0, paidAmount = 0, uncollectibleAmount = 0;
   let appliedCents = 0, pendingCents = 0, invoicedCents = 0, otherOpenCents = 0;
+  let excessCents = 0, statusOnlyCents = 0;
+  let openRegistrationCount = 0, partialCents = 0;
 
   for (const registration of input.registrations) {
     if (registration.archivedAt || status(registration.status) === "CANCELLED" || ["CANCELLED", "REFUNDED"].includes(status(registration.paymentStatus))) continue;
@@ -66,13 +73,19 @@ export function calculateCohortFinance(input: { registrations: RegistrationInput
     paidAmount += collected;
     const totalCents = Math.max(0, Math.round(total * 100));
     const applied = Math.min(totalCents, Math.max(0, Math.round(collected * 100)));
+    const recorded = registrationCollectedAmount(registration, payments.get(registration.id ?? ""), invoices.get(registration.id ?? ""), false);
+    excessCents += Math.max(0, Math.round(recorded * 100) - totalCents);
+    statusOnlyCents += Math.max(0, applied - Math.round(recorded * 100));
     const balance = totalCents - applied;
+    if (balance > 0 && status(registration.paymentStatus) !== "UNCOLLECTIBLE") openRegistrationCount++;
     appliedCents += applied;
     switch (status(registration.paymentStatus)) {
       case "UNCOLLECTIBLE": uncollectibleAmount += balance / 100; break;
       case "PENDING": pendingCents += balance; break;
       case "INVOICED": invoicedCents += balance; break;
-      default: otherOpenCents += balance;
+      default:
+        otherOpenCents += balance;
+        if (status(registration.paymentStatus) === "PARTIALLY_PAID") partialCents += balance;
     }
   }
 
@@ -86,6 +99,8 @@ export function calculateCohortFinance(input: { registrations: RegistrationInput
     : Math.max(0, Math.min(99.9, Math.round(appliedAmount / collectibleSales * 1000) / 10));
 
   return { totalSales, collectibleSales, paidAmount, appliedAmount, uncollectibleAmount, outstandingAmount, paidPercent,
+    excessPaymentAmount: excessCents / 100, statusOnlyPaidAmount: statusOnlyCents / 100,
+    openRegistrationCount, partiallyPaidBalance: partialCents / 100,
     pendingAmount: pendingCents / 100, invoicedAmount: invoicedCents / 100, otherOpenAmount: otherOpenCents / 100 };
 }
 

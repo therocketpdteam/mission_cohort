@@ -1,5 +1,6 @@
 import { CohortStatus, CommunicationStatus, EmailEventType, OperationsTaskStatus, PaymentStatus, RegistrationStatus } from "@prisma/client";
 import { ok } from "@/lib/api";
+import { calculateCohortFinance } from "@/lib/cohortFinance";
 import { prisma } from "@/lib/prisma";
 import { isMissingEmailReviewColumn } from "@/lib/prismaCompatibility";
 import { getDashboardRegistrationActivity } from "@/services/dashboardRegistrationActivityService";
@@ -163,6 +164,7 @@ export async function GET(request: Request) {
     communicationIssues,
     paymentSnapshot,
     paymentRecords,
+    financeRegistrations,
     activity,
     registrationActivity
   ] = await Promise.all([
@@ -227,6 +229,14 @@ export async function GET(request: Request) {
         cohort: { select: { id: true, title: true, thumbnailUrl: true } }
       }
     }),
+    prisma.registration.findMany({
+      where: { archivedAt: null, ...cohortRelationWhere },
+      select: {
+        status: true, paymentStatus: true, paymentMethod: true, participantCount: true, totalAmount: true,
+        paymentRecords: { select: { amount: true, status: true } },
+        invoiceDrafts: { select: { paidAmount: true, status: true } }
+      }
+    }),
     prisma.auditLog.findMany({
       orderBy: { createdAt: "desc" },
       take: 8
@@ -237,6 +247,7 @@ export async function GET(request: Request) {
   const activeCohorts = lifecycleCohorts.filter((cohort) => activeCohortStatuses.includes(deriveCohortStatus(cohort)) && cohortOverlapsRange(cohort, range)).length;
 
   return ok({
+    financeSummary: calculateCohortFinance({ registrations: financeRegistrations }),
     metrics: {
       activeCohorts,
       upcomingSessions,
